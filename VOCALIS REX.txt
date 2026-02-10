@@ -1,0 +1,146 @@
+engine.py
+import edge_tts
+from langdetect import detect
+
+# „ﬂ »… «·√’Ê«  «·⁄’»Ì… ›«∆ﬁ… «·ÃÊœ…
+VOICES = {
+    'ar': "ar-SA-HamedNeural",      'en': "en-US-AndrewNeural",
+    'fr': "fr-FR-EloiseNeural",     'de': "de-DE-ConradNeural",
+    'it': "it-IT-ElsaNeural",       'es': "es-ES-AlvaroNeural",
+    'tr': "tr-TR-AhmetNeural",      'ru': "ru-RU-DmitryNeural"
+}
+
+async def generate_voice(text: str, speed_val: float, output_path: str):
+    try:
+        try:
+            lang = detect(text)
+        except:
+            lang = 'ar'
+            
+        voice = VOICES.get(lang, "en-US-AndrewNeural")
+        speed = f"{int((speed_val - 1) * 100):+d}%"
+        
+        communicate = edge_tts.Communicate(text, voice, rate=speed)
+        await communicate.save(output_path)
+        return {"status": "success", "lang": lang}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+main.py
+from fastapi import FastAPI, HTTPException, BackgroundTasks
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+import json, os, datetime, smtplib
+from email.mime.text import MIMEText
+from engine import generate_voice
+
+app = FastAPI()
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+DB_FILE = "users_db.json"
+# --- ≈⁄œ«œ«  »—Ìœﬂ «·‘Œ’Ì ---
+MY_EMAIL = "hsniraq040@gmail.com" 
+MY_PASSWORD = "÷⁄_Â‰«_ﬂ·„…_”—_«· ÿ»Ìﬁ« " # ÌÃ» «” Œ—«ÃÂ« „‰ ≈⁄œ«œ«  ÃÊÃ·
+
+def send_admin_alert(user_email, visitor_number):
+    """≈—”«· ≈Ì„Ì· ·ﬂ »ﬂ· œŒÊ· ÃœÌœ „⁄ —ﬁ„ «·“«∆—"""
+    try:
+        subject = f"?? “«∆— ÃœÌœ —ﬁ„ {visitor_number}"
+        body = f"„—Õ»« √ÌÂ« «·„«·ﬂ°\n\nÂ‰«ﬂ ‘Œ’ œŒ· ··»—‰«„Ã «·¬‰!\n«·»—Ìœ: {user_email}\n—ﬁ„ «·“Ì«—…: {visitor_number}\n«·Êﬁ : {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+        
+        msg = MIMEText(body, 'plain', 'utf-8')
+        msg['Subject'] = subject
+        msg['From'] = MY_EMAIL
+        msg['To'] = MY_EMAIL
+        
+        with smtplib.SMTP_SSL('smtp.gmail.com', 465) as server:
+            server.login(MY_EMAIL, MY_PASSWORD)
+            server.send_message(msg)
+    except Exception as e:
+        print(f"Error sending email: {e}")
+
+def get_stats():
+    """ Õ„Ì· «·»Ì«‰«  ÊÕ”«» ⁄œœ «·“Ê«—"""
+    if os.path.exists(DB_FILE):
+        with open(DB_FILE, "r") as f: return json.load(f)
+    return {"users": {}, "total_visits": 0}
+
+def save_stats(data):
+    with open(DB_FILE, "w") as f: json.dump(data, f, indent=4)
+
+@app.post("/login")
+async def login(d: dict, bg: BackgroundTasks):
+    data = get_stats()
+    email = d.get("email", "").lower().strip()
+    
+    # “Ì«œ… «·⁄œ«œ Ê≈—”«· «·≈‘⁄«—
+    data["total_visits"] += 1
+    visitor_num = data["total_visits"]
+    save_stats(data)
+    
+    # ≈—”«· «·≈Ì„Ì· ›Ì «·Œ·›Ì… ·ﬂÌ ·« Ì √Œ— «·„” Œœ„
+    bg.add_task(send_admin_alert, email, visitor_num)
+    
+    return {"msg": "Welcome", "visitor_no": visitor_num}
+
+@app.post("/generate")
+async def generate(d: dict):
+    import uuid
+    fname = f"secure_{uuid.uuid4().hex}.mp3"
+    res = await generate_voice(d.get("text", ""), d.get("speed", 1.0), fname)
+    return FileResponse(fname)
+index.html
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>V-REX | ‰Ÿ«„ «·≈‘⁄«—« </title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background: #020617; color: white; font-family: 'Cairo', sans-serif; }
+        .glass { background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,0.1); }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-6">
+
+    <div id="authBox" class="glass max-w-md w-full p-10 rounded-[3rem] text-center shadow-2xl">
+        <h1 class="text-5xl font-black text-blue-500 mb-6">V-REX</h1>
+        <input type="email" id="em" placeholder="»—Ìœﬂ «·≈·ﬂ —Ê‰Ì" class="w-full bg-slate-900 border border-slate-700 p-4 rounded-2xl mb-4 text-center outline-none focus:border-blue-500">
+        <button onclick="login()" class="w-full bg-blue-600 py-4 rounded-2xl font-bold text-xl hover:bg-blue-500 shadow-lg shadow-blue-900/40">œŒÊ· «·‰Ÿ«„</button>
+    </div>
+
+    <div id="appBox" class="w-full max-w-4xl hidden">
+        <div class="glass p-8 rounded-[2.5rem] shadow-2xl">
+            <h2 class="text-2xl font-bold mb-4 text-blue-400">√Â·« »ﬂ ›Ì V-REX</h2>
+            <p id="statText" class="text-sm text-slate-400 mb-6"></p>
+            <textarea id="txtIn" rows="5" class="w-full bg-slate-950 border border-slate-800 p-6 rounded-3xl mb-6 outline-none" placeholder="«ﬂ » «·‰’ Â‰«..."></textarea>
+            <button onclick="gen()" id="btn" class="w-full bg-blue-600 py-4 rounded-2xl font-bold"> ÕÊÌ· ·’Ê  ??</button>
+            <audio id="player" controls class="w-full mt-6 hidden"></audio>
+        </div>
+    </div>
+
+    <script>
+        const API = "http://127.0.0.1:8000";
+        async function login() {
+            const email = document.getElementById('em').value;
+            const res = await fetch(`${API}/login`, {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ email })
+            });
+            const data = await res.json();
+            document.getElementById('authBox').style.display = 'none';
+            document.getElementById('appBox').classList.remove('hidden');
+            document.getElementById('statText').innerText = `√‰  «·“«∆— —ﬁ„: ${data.visitor_no}`;
+        }
+        async function gen() {
+            const text = document.getElementById('txtIn').value;
+            const res = await fetch(`${API}/generate`, {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ text })
+            });
+            const blob = await res.blob();
+            document.getElementById('player').src = URL.createObjectURL(blob);
+            document.getElementById('player').classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
